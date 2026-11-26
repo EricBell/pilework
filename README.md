@@ -50,9 +50,11 @@ Instead of splitting daily activities across a dozen rigid, single-purpose apps,
 └── artifacts/              # User & AI-generated first-class interactive widgets
     ├── kanban-lite.tsx
     └── focus-timer.tsx
+```
 
 
 ## Data Model (workspace.json)
+```json
 {
   "version": 1,
   "piles": {
@@ -98,6 +100,7 @@ Instead of splitting daily activities across a dozen rigid, single-purpose apps,
     }
   ]
 }
+```
 
 ## Runtime Stack Choice: Tauri v2 vs. Electron
 
@@ -145,3 +148,40 @@ MIT
   <Elicitation label="Scaffold the Tauri v2 + React starter files for pilework" query="Generate the complete starter directory structure, Cargo/Tauri v2 config, Rust file-opener command, and React canvas/pile/stash starter code for pilework."/>
   <Elicitation label="Scaffold the Electron + React starter files for pilework" query="Generate the complete starter directory structure, Electron preload IPC bridge, and React canvas/pile/stash starter code for pilework."/>
 </ElicitationsGroup>
+
+## Is Rust the underlying langage?
+
+**Yes—Rust is the underlying backend language of Tauri**, while your user interface is still built using standard web technologies (HTML, CSS, and TypeScript/JavaScript with React, Svelte, Vue, etc.).
+
+In practice, a Tauri project is split into two distinct layers:
+
+1. **The Frontend (`src/` — TypeScript / React):** Handles 85–95% of your app—your spatial canvas, pile animations, stash drawer, and hot-loaded custom widgets. It runs inside the operating system's native webview.
+2. **The Backend (`src-tauri/` — Rust):** Handles window creation, filesystem access, and launching native applications.
+
+### How Much Rust Do You Actually Have to Write?
+
+* **Very little for standard operations:** Tauri v2 provides official JavaScript/TypeScript plugins (`@tauri-apps/plugin-fs`, `@tauri-apps/plugin-opener`, `@tauri-apps/plugin-shell`) that let you read/write `workspace.json` and open files directly from TypeScript without writing Rust.
+* **~30–50 lines of glue Rust for unrestricted power:** Because Tauri locks down permissions by default, building an arbitrary app/file launcher and a filesystem watcher for `~/.pilework/artifacts/` is much cleaner if you expose 2 or 3 small Rust functions (marked with `#[tauri::command]`) and call them from your React frontend via `invoke()`:
+
+```rust
+// src-tauri/src/lib.rs
+#[tauri::command]
+fn launch_target(path: String) -> Result<(), String> {
+    open::that(&path).map_err(|e| e.to_string())
+}
+
+```
+
+```typescript
+// src/App.tsx
+import { invoke } from '@tauri-apps/api/core';
+
+await invoke('launch_target', { path: '/path/to/file-or-app' });
+
+```
+
+### What This Means for Building with AI Coding Tools
+
+* **Toolchain requirement:** You must install the Rust toolchain (`rustup` / `cargo`) alongside Node.js on any machine where you compile the app.
+* **AI code generation:** Modern AI coding assistants write small, self-contained `#[tauri::command]` Rust wrappers reliably, while the bulk of your feature iteration—new pile behaviors, canvas interactions, and custom artifacts—stays entirely in TypeScript/React.
+* **Alternative if you want zero Rust:** If you want a lightweight native binary without Rust or Chromium, **Wails** uses the exact same architecture (OS native webview + web frontend) with **Go** as the backend language instead of Rust. Otherwise, **Electron** keeps both frontend and backend in pure TypeScript/Node.js.
